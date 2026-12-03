@@ -34,6 +34,9 @@ mkdir -p "$STATE"
 export DATABASE_URL="${DATABASE_URL:-sqlite:///$STATE/web.db}"
 export SECAUDIT_BACKEND="${SECAUDIT_BACKEND:-claude-code}"
 export SECAUDIT_SINGLE_USER="${SECAUDIT_SINGLE_USER:-$(whoami)}"
+# The guest list is checked on every request, the runner's included. An empty
+# list admits nobody, so name the one owner of this personal instance.
+export SECAUDIT_ALLOWED_GITHUB_LOGINS="${SECAUDIT_ALLOWED_GITHUB_LOGINS:-$SECAUDIT_SINGLE_USER}"
 
 # Only used if you store an API key from the panel; generated once and kept
 # out of the repo. claude-code needs no key at all.
@@ -51,4 +54,35 @@ if ! command -v claude >/dev/null && [[ -z "${CLAUDE_BIN:-}" ]]; then
 fi
 
 echo "secaudit → http://127.0.0.1:$PORT   (backend: $SECAUDIT_BACKEND)"
-exec python3 -m uvicorn web.main:app --host 127.0.0.1 --port "$PORT"
+python3 -m uvicorn web.main:app --host 127.0.0.1 --port "$PORT" &
+SERVER=$!
+RUNNER=""
+cleanup() {
+  [[ -n "$RUNNER" ]] && kill "$RUNNER" 2>/dev/null
+  kill "$SERVER" 2>/dev/null
+  wait 2>/dev/null
+}
+trap cleanup EXIT INT TERM
+
+# The server never runs claude-code itself: it leaves those audits queued for a
+# runner (see DEPLOY.md). Locally that runner is this same machine, so start
+# one with a fresh token. The token only lives in this process's environment;
+# each start replaces the previous one. SECAUDIT_LOCAL_NO_RUNNER=1 skips it.
+if [[ "$SECAUDIT_BACKEND" == "claude-code" && -z "${SECAUDIT_LOCAL_NO_RUNNER:-}" ]]; then
+  for _ in $(seq 1 60); do
+    curl -fs "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && break
+    sleep 0.5
+  done
+  TOKEN="$(curl -fs -X POST "http://127.0.0.1:$PORT/api/runner/token" \
+             -H "Origin: http://127.0.0.1:$PORT" \
+           | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])' 2>/dev/null || true)"
+  if [[ -n "$TOKEN" ]]; then
+    SECAUDIT_RUNNER_TOKEN="$TOKEN" python3 -u "$HERE/secaudit-runner.py" "http://127.0.0.1:$PORT" &
+    RUNNER=$!
+    unset TOKEN
+  else
+    echo "warning: could not start the local runner; claude-code audits will stay queued." >&2
+  fi
+fi
+
+wait "$SERVER"

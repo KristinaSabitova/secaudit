@@ -222,6 +222,14 @@ backend, so audits run through the `claude` binary already signed in on that
 machine — a Claude subscription, no API key, nothing billed per audit. State
 lives in `~/.secaudit/`.
 
+The server itself never runs `claude-code` (see the next section), so the
+script also starts a runner on the same machine: it issues a fresh runner
+token on each start, keeps it only in that process's environment, and stops
+the runner when the dashboard stops. It also puts the local owner on the guest
+list (`SECAUDIT_ALLOWED_GITHUB_LOGINS`), which every request — the runner's
+included — is checked against. `SECAUDIT_LOCAL_NO_RUNNER=1` skips the runner,
+for instance when the panel is set to another backend.
+
 That mode sets `SECAUDIT_SINGLE_USER`, which makes every request the named
 owner and skips sign-in entirely. **It authenticates nobody**, so it is only
 sound while the port stays on loopback; the hosted instance is the one with
