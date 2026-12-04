@@ -40,6 +40,63 @@ Notes:
 - To use an API key instead of Claude Code, paste it in **Settings**: it is
   encrypted before it is stored and never sent back to the browser.
 
+## Using the web version (hosted instance) and the runner
+
+Besides running locally, secaudit can be deployed to a server (see
+[DEPLOY.md](DEPLOY.md)). The author's instance,
+<https://secaudit.ksabitova.dev>, is temporary and **only admits invited
+GitHub users** (`SECAUDIT_ALLOWED_GITHUB_LOGINS`): anyone else sees the
+sign-in screen but cannot get in.
+
+### Why an audit stays "pending"
+
+It depends on the backend picked in **Settings**:
+
+| Backend | Who runs the audit | What you need |
+| --- | --- | --- |
+| `claude-code` | **Your computer**, with your Claude subscription | The **runner** running on your machine (below) |
+| `anthropic-api` / `openai-api` | The server | An API key saved in Settings (billed per use) |
+
+With `claude-code` the server **never** runs the audit: Claude Code signs in
+as a person on a machine, not as a server. The audit is queued as *pending*
+until a runner on your computer claims it. **Without a runner it stays pending
+indefinitely**; that is not a bug.
+
+### Starting the runner
+
+On your computer you need the repository cloned with its dependencies
+installed (see [Opening the web dashboard locally](#opening-the-web-dashboard-locally))
+and `claude` on the PATH, signed in.
+
+1. On the website, go to **Settings → Run audits on your own machine** and
+   press **create runner token**. Copy it: it is shown once. Creating a new
+   one invalidates the previous one.
+2. In a terminal, from the repository folder (zsh, the macOS default; the
+   token is read without being echoed or saved to history):
+
+   ```bash
+   cd secaudit
+   read -s "SECAUDIT_RUNNER_TOKEN?Token: " && export SECAUDIT_RUNNER_TOKEN
+   python3 -u secaudit-runner.py https://secaudit.ksabitova.dev
+   ```
+
+   In bash, the first line is `read -rsp "Token: " SECAUDIT_RUNNER_TOKEN && export SECAUDIT_RUNNER_TOKEN`.
+
+3. You will see `polling … every 15s`. Every 15 seconds it asks for audits
+   queued under your account; when it claims one it clones and audits it **on
+   your computer** and uploads only the findings. On the website it goes from
+   *pending* to *running* to *done*.
+4. **Keep the terminal open and the computer awake** for as long as you want
+   to audit. Audits started while the runner is stopped wait in the queue and
+   run when you start it again. `Ctrl+C` stops it.
+
+If the runner is interrupted mid-audit, after 45 minutes the audit becomes
+claimable again and the next runner to start picks it up. When you are done
+with it, press **revoke** in Settings and the token stops working.
+
+None of this is needed locally (`./run-local.sh`): the script starts the
+runner itself.
+
 ## Requirements
 
 - Python 3.10+

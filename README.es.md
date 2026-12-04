@@ -43,6 +43,65 @@ Notas:
 - Para usar una API key en lugar de Claude Code, pégala en **Ajustes**: se
   cifra antes de guardarse y nunca vuelve al navegador.
 
+## Usar la versión web (instancia alojada) y el runner
+
+Además de en local, secaudit puede desplegarse en un servidor (ver
+[DEPLOY.md](DEPLOY.md)). La instancia de la autora,
+<https://secaudit.ksabitova.dev>, es temporal y **solo admite a usuarios de
+GitHub invitados** (`SECAUDIT_ALLOWED_GITHUB_LOGINS`): el resto ve la pantalla
+de inicio de sesión pero no puede entrar.
+
+### Por qué una auditoría se queda en «pendiente»
+
+Depende del motor elegido en **Ajustes**:
+
+| Motor | Quién ejecuta la auditoría | Qué necesitas |
+| --- | --- | --- |
+| `claude-code` | **Tu ordenador**, con tu suscripción de Claude | Tener el **runner** en marcha en tu máquina (abajo) |
+| `anthropic-api` / `openai-api` | El servidor | Una API key guardada en Ajustes (se cobra por uso) |
+
+Con `claude-code` el servidor **nunca** ejecuta la auditoría: Claude Code
+inicia sesión como una persona en una máquina, no como un servidor. La
+auditoría queda en cola, en estado *pendiente*, hasta que un runner en tu
+ordenador la recoge. **Si no hay runner, se queda pendiente indefinidamente**;
+no es un fallo.
+
+### Arrancar el runner
+
+Requisitos en tu ordenador: el repositorio clonado con sus dependencias
+instaladas (ver [Cómo abrir la interfaz web en local](#cómo-abrir-la-interfaz-web-en-local))
+y `claude` en el PATH con la sesión iniciada.
+
+1. En la web, ve a **Ajustes → Ejecutar auditorías en tu propia máquina** y
+   pulsa **crear token de runner**. Cópialo: solo se muestra una vez. Crear uno
+   nuevo invalida el anterior.
+2. En una terminal, desde la carpeta del repositorio (zsh, el shell por
+   defecto en macOS; el token se pide sin mostrarse ni quedar en el
+   historial):
+
+   ```bash
+   cd secaudit
+   read -s "SECAUDIT_RUNNER_TOKEN?Token: " && export SECAUDIT_RUNNER_TOKEN
+   python3 -u secaudit-runner.py https://secaudit.ksabitova.dev
+   ```
+
+   En bash, la primera línea es `read -rsp "Token: " SECAUDIT_RUNNER_TOKEN && export SECAUDIT_RUNNER_TOKEN`.
+
+3. Verás `polling … every 15s`. Cada 15 segundos pregunta si hay auditorías
+   tuyas en cola; cuando recoge una, la clona y la audita **en tu ordenador** y
+   sube solo los hallazgos. En la web pasa de *pendiente* a *en curso* y luego
+   a *terminada*.
+4. **Deja la terminal abierta y el ordenador despierto** mientras quieras
+   auditar. Las auditorías que lances con el runner parado esperan en cola y se
+   ejecutan cuando lo vuelvas a arrancar. `Ctrl+C` lo para.
+
+Si el runner se corta a mitad de una auditoría, a los 45 minutos vuelve a
+quedar disponible y la recoge el siguiente runner que arranque. Cuando ya no
+lo uses, pulsa **revocar** en Ajustes: el token deja de valer.
+
+En local (`./run-local.sh`) nada de esto hace falta: el script arranca el
+runner solo.
+
 ## Requisitos
 
 - Python 3.10+
