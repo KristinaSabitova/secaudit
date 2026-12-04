@@ -6,6 +6,43 @@ CLI de auditoría de seguridad defensiva. Orquesta un LLM para auditar una
 aplicación web contra una lista de verificación estándar y hace seguimiento
 de los hallazgos entre ejecuciones.
 
+## Cómo abrir la interfaz web en local
+
+Además de la CLI, secaudit tiene un panel web. En local se levanta con un solo
+script y se usa desde el navegador, sin cuentas ni inicio de sesión.
+
+Requisitos: Python 3.10+, git y un motor de auditoría. El más sencillo es
+[Claude Code](https://claude.com/claude-code) con la sesión iniciada (`claude`
+en el PATH): usa tu suscripción, sin API key. También sirven una API key de
+Anthropic u OpenAI, u Ollama en local, que se eligen en **Ajustes**.
+
+```bash
+git clone https://github.com/KristinaSabitova/secaudit.git
+cd secaudit
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+./run-local.sh
+```
+
+1. Abre **<http://127.0.0.1:8899>** en el navegador.
+2. Ve a **Historial**, pega un repositorio de GitHub (por ejemplo
+   `OWASP/NodeGoat`, una aplicación vulnerable a propósito) y pulsa
+   **auditar**.
+3. Cuando termine (varios minutos según el tamaño), el resto de secciones
+   —Resumen, Hallazgos, Atacante, Cadena de suministro…— muestran el
+   resultado.
+
+Notas:
+
+- `run-local.sh` crea la base de datos en `~/.secaudit/` y, con el motor
+  `claude-code`, arranca también el runner que ejecuta las auditorías en tu
+  máquina. Se para todo con `Ctrl+C`.
+- El panel escucha solo en `127.0.0.1` y no pide contraseña: no lo expongas a
+  la red.
+- Otro puerto: `SECAUDIT_LOCAL_PORT=9000 ./run-local.sh`.
+- Para usar una API key en lugar de Claude Code, pégala en **Ajustes**: se
+  cifra antes de guardarse y nunca vuelve al navegador.
+
 ## Requisitos
 
 - Python 3.10+

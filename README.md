@@ -5,6 +5,41 @@
 Defensive security audit CLI. Orchestrates an LLM to audit a web app against
 a standard checklist and tracks findings across runs.
 
+## Opening the web dashboard locally
+
+Besides the CLI, secaudit has a web dashboard. Locally it starts with a single
+script and is used from the browser, with no accounts and no sign-in.
+
+Requirements: Python 3.10+, git and an audit backend. The simplest is
+[Claude Code](https://claude.com/claude-code) signed in (`claude` on the PATH):
+it uses your subscription, no API key. An Anthropic or OpenAI API key, or a
+local Ollama, also work and are picked in **Settings**.
+
+```bash
+git clone https://github.com/KristinaSabitova/secaudit.git
+cd secaudit
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+./run-local.sh
+```
+
+1. Open **<http://127.0.0.1:8899>** in your browser.
+2. Go to **History**, paste a GitHub repository (for example
+   `OWASP/NodeGoat`, an intentionally vulnerable app) and press **run audit**.
+3. When it finishes (a few minutes, depending on size) the other sections
+   —Summary, Findings, Attacker, Supply chain…— show the result.
+
+Notes:
+
+- `run-local.sh` keeps its database in `~/.secaudit/` and, with the
+  `claude-code` backend, also starts the runner that executes audits on your
+  machine. `Ctrl+C` stops everything.
+- The dashboard listens on `127.0.0.1` only and asks for no password: do not
+  expose it to the network.
+- Another port: `SECAUDIT_LOCAL_PORT=9000 ./run-local.sh`.
+- To use an API key instead of Claude Code, paste it in **Settings**: it is
+  encrypted before it is stored and never sent back to the browser.
+
 ## Requirements
 
 - Python 3.10+
