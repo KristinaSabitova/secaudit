@@ -79,11 +79,27 @@ y `claude` en el PATH con la sesión iniciada.
    defecto en macOS; el token se pide sin mostrarse ni quedar en el
    historial):
 
+   **Primera vez** (clona e instala; si ya lo tienes, sáltate las tres
+   primeras líneas y entra con `cd secaudit`):
+
    ```bash
+   git clone https://github.com/KristinaSabitova/secaudit.git
    cd secaudit
+   python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
    read -s "SECAUDIT_RUNNER_TOKEN?Token: " && export SECAUDIT_RUNNER_TOKEN
    python3 -u secaudit-runner.py https://secaudit.ksabitova.dev
    ```
+
+   **Las siguientes veces:**
+
+   ```bash
+   cd secaudit && source .venv/bin/activate
+   read -s "SECAUDIT_RUNNER_TOKEN?Token: " && export SECAUDIT_RUNNER_TOKEN
+   python3 -u secaudit-runner.py https://secaudit.ksabitova.dev
+   ```
+
+   Al ejecutar la línea `read` aparece `Token:`: pega el token y pulsa Enter
+   (no se ve mientras lo pegas, es normal).
 
    En bash, la primera línea es `read -rsp "Token: " SECAUDIT_RUNNER_TOKEN && export SECAUDIT_RUNNER_TOKEN`.
 

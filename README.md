@@ -74,11 +74,27 @@ and `claude` on the PATH, signed in.
 2. In a terminal, from the repository folder (zsh, the macOS default; the
    token is read without being echoed or saved to history):
 
+   **First time** (clone and install; if you already have it, skip the first
+   three lines and just `cd secaudit`):
+
    ```bash
+   git clone https://github.com/KristinaSabitova/secaudit.git
    cd secaudit
+   python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
    read -s "SECAUDIT_RUNNER_TOKEN?Token: " && export SECAUDIT_RUNNER_TOKEN
    python3 -u secaudit-runner.py https://secaudit.ksabitova.dev
    ```
+
+   **Every time after that:**
+
+   ```bash
+   cd secaudit && source .venv/bin/activate
+   read -s "SECAUDIT_RUNNER_TOKEN?Token: " && export SECAUDIT_RUNNER_TOKEN
+   python3 -u secaudit-runner.py https://secaudit.ksabitova.dev
+   ```
+
+   The `read` line prints `Token:`: paste the token and press Enter (it is not
+   shown while you paste, that is expected).
 
    In bash, the first line is `read -rsp "Token: " SECAUDIT_RUNNER_TOKEN && export SECAUDIT_RUNNER_TOKEN`.
 
