@@ -44,9 +44,12 @@ Notes:
 
 Besides running locally, secaudit can be deployed to a server (see
 [DEPLOY.md](DEPLOY.md)). The author's instance,
-<https://secaudit.ksabitova.dev>, is temporary and **only admits invited
-GitHub users** (`SECAUDIT_ALLOWED_GITHUB_LOGINS`): anyone else sees the
-sign-in screen but cannot get in.
+<https://secaudit.ksabitova.dev>, is temporary and **open to anyone with a GitHub
+account**: no invitation needed. Everyone brings their own engine: their Claude
+Code subscription (through the runner, on their own computer) or their own API
+key in **Settings**. The server holds no API key of its own, so nobody audits
+at someone else's expense: each user's stored key is encrypted, never returned
+by the API, and only used for that same user's audits.
 
 ### Why an audit stays "pending"
 

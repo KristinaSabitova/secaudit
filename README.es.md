@@ -47,9 +47,12 @@ Notas:
 
 Además de en local, secaudit puede desplegarse en un servidor (ver
 [DEPLOY.md](DEPLOY.md)). La instancia de la autora,
-<https://secaudit.ksabitova.dev>, es temporal y **solo admite a usuarios de
-GitHub invitados** (`SECAUDIT_ALLOWED_GITHUB_LOGINS`): el resto ve la pantalla
-de inicio de sesión pero no puede entrar.
+<https://secaudit.ksabitova.dev>, es temporal y **está abierta a cualquiera con cuenta
+de GitHub**: no hace falta invitación. Cada persona pone su propio motor: su
+suscripción de Claude Code (con el runner, en su ordenador) o su propia clave de
+API en **Ajustes**. El servidor no tiene ninguna clave de API propia, así que
+nadie audita a costa de otro: la clave que guarda cada usuario se cifra, nunca
+se devuelve por la API y solo se usa en las auditorías de ese mismo usuario.
 
 ### Por qué una auditoría se queda en «pendiente»
 
