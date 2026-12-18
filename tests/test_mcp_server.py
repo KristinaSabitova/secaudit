@@ -227,6 +227,19 @@ class TestGetAudit:
         assert "Could not read audit nope" in text
         assert "not found" in text
 
+    @pytest.mark.parametrize("bad", ["../settings", "x?y", "x#y", "a/b", "%2e%2e", ""])
+    def test_an_id_that_is_not_an_id_makes_no_request(self, api, bad):
+        text = call("get_audit", audit_id=bad)
+
+        assert not api.requests
+        assert "not a valid audit id" in text
+
+    def test_a_real_id_is_still_accepted(self, api):
+        api.body = an_audit(id="0123456789ab")
+        call("get_audit", audit_id="0123456789ab")
+
+        assert api.last.url.path == "/api/audits/0123456789ab"
+
 
 class TestListAudits:
     def test_lists_from_the_audits_endpoint(self, api):

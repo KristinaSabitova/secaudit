@@ -32,6 +32,8 @@ Fixed
   treated as tainted.
 - Agent surface: MCP server commands and URLs and hook commands are
   redacted before they are stored or shown.
+- MCP server: `get_audit` refuses an id that could leave its URL path
+  segment (`../`, `?`, `#`) and makes no request.
 
 ## 0.4.0 — 2026-11-02
 

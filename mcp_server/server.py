@@ -11,6 +11,7 @@ Run it over stdio, which is what Claude Desktop and Claude Code start:
 """
 
 import os
+import re
 from typing import Any
 
 import httpx
@@ -28,6 +29,11 @@ DEFAULT_LIMIT = 20
 MAX_LIMIT = 100
 
 SEVERITIES = ("critical", "high", "medium", "low", "info")
+
+# Audit ids are uuid4 hex (web/models.py, a String(32) column). The id comes
+# from the model and goes into the URL path, so nothing that could leave the
+# path segment (/, ., ?, #, %) is let through.
+_AUDIT_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
 server = MCPServer(
     name="secaudit",
@@ -177,6 +183,9 @@ async def get_audit(audit_id: str, verified_only: bool = False) -> str:
     audit_id: the id returned by launch_audit or list_audits.
     verified_only: leave out the findings not backed by code.
     """
+    if not isinstance(audit_id, str) or not _AUDIT_ID.fullmatch(audit_id):
+        return (f"Could not read audit {audit_id!r}: not a valid audit id. "
+                "Use an id returned by launch_audit or list_audits.")
     params = {"verified_only": "true"} if verified_only else None
     try:
         audit = await _request("GET", f"/api/audits/{audit_id}", params=params)
