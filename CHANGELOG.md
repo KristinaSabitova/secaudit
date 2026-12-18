@@ -40,6 +40,8 @@ Fixed
   request, against the address it resolves to then (DNS rebinding), and
   redirects are not followed; the readiness probe only reports a parsed
   Ollama answer.
+- Secret scan: a generic assignment whose value is an environment variable
+  name (`TOKEN_ENV = "SECAUDIT_RUNNER_TOKEN"`) is no longer a credential.
 
 ## 0.4.0 — 2026-11-02
 

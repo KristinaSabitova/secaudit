@@ -149,6 +149,22 @@ class TestSecrets:
         assert AWS not in dumped and HIGH_ENTROPY not in dumped
         assert secrets_scan.mask(AWS) in dumped
 
+    def test_an_environment_variable_name_is_not_a_secret(self):
+        texts = {"config.py": 'TOKEN_ENV = "SECAUDIT_RUNNER_TOKEN"\n'
+                              'API_KEY_ENV = "ANTHROPIC_API_KEY"\n'
+                              'SECRET_ENV = "SECAUDIT_SECRET_KEY"\n'
+                              'env = {"ANTHROPIC_API_KEY": "OPENAI_API_KEY_2"}\n'}
+        found, _ = secrets_scan.scan(texts)
+        assert found == []
+
+    def test_a_real_secret_is_still_found_next_to_one(self):
+        texts = {"config.py": f'TOKEN_ENV = "SECAUDIT_RUNNER_TOKEN"\n'
+                              f'api_key = "{HIGH_ENTROPY}"\n'
+                              f'access_key = "A7F3K9Q2ZX8M4N1P"\n'}
+        found, _ = secrets_scan.scan(texts)
+        assert [(f["line"], f["detail"]["secret_kind"]) for f in found] == \
+            [(2, "assigned_secret"), (3, "assigned_secret")]
+
     def test_fixtures_are_downgraded(self):
         found, _ = secrets_scan.scan({"tests/test_x.py": f'K = "{GH}"\n'})
         assert found[0]["severity"] == "medium"

@@ -64,6 +64,10 @@ _PLACEHOLDER = re.compile(
     r"xxxx|\*\*\*\*|0000000|1234567|abcdef|test|fake|redacted|replace|todo|"
     r"process\.env|os\.environ|getenv)")
 
+# The name of an environment variable (TOKEN_ENV = "SECAUDIT_RUNNER_TOKEN"):
+# it says where a secret is read from, it is not one.
+_ENV_NAME = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
+
 # Files where a credential-shaped string is almost always a fixture.
 _FIXTURE_PATH = re.compile(r"(?i)(^|/)(tests?|spec|specs|__tests__|fixtures?|examples?|"
                            r"docs?|testdata)(/|$)|\.(md|rst|txt)$|(^|/)\.env\.(example|sample|template)$")
@@ -94,6 +98,8 @@ def entropy(value: str) -> float:
 
 def _accept(kind: str, value: str, specific: bool) -> bool:
     if _PLACEHOLDER.search(value):
+        return False
+    if kind == "assigned_secret" and _ENV_NAME.fullmatch(value):
         return False
     if specific:
         return True
