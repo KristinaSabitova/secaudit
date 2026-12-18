@@ -918,6 +918,8 @@ class OpenAIBackend(AuditBackend):
 class OllamaBackend(AuditBackend):
     DEFAULT_MODEL = "llama3"
     DEFAULT_URL = "http://localhost:11434"
+    # A replacement for urllib.request.urlopen; the web app sets one.
+    opener = None
 
     def __init__(self, model: str | None = None, base_url: str | None = None,
                  context_chars: int | None = None):
@@ -939,8 +941,9 @@ class OllamaBackend(AuditBackend):
             method="POST",
         )
         print(f"[*] Running audit via Ollama ({self.model}) ...", file=sys.stderr)
+        urlopen = self.opener or urllib.request.urlopen
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with urlopen(req, timeout=timeout) as resp:
                 data = json.loads(resp.read())
             self.last_usage = {
                 "input_tokens": int(data.get("prompt_eval_count") or 0),

@@ -47,6 +47,8 @@ _ENV_ALLOWLIST = (
     "SECAUDIT_CONTEXT_CHARS", "SECAUDIT_MAX_OUTPUT_TOKENS", "SECAUDIT_TIMEOUT",
     "SECAUDIT_MAX_CHUNKS", "SECAUDIT_MAX_REFUTATIONS", "SECAUDIT_CANARIES",
     "SECAUDIT_MAX_RULES", "SEMGREP_BIN",
+    # Which kind of instance this is: the Ollama destination rule depends on it.
+    "SECAUDIT_SINGLE_USER", "SECAUDIT_ALLOWED_OLLAMA_HOSTS",
 )
 
 # Every backend option the CLI reads from its config file must also be
@@ -133,6 +135,7 @@ def run_audit_in_process(project: Path, config: dict, timeout: int) -> dict:
     language = config.get("language") or engine.LANGUAGES[0]
     try:
         backend = engine.select_backend(None, config)
+        _guard_ollama(backend)
         prompt = engine.build_diff_prompt(None, "all", None, language)
         result = engine.audit_repository(
             project, backend, prompt, timeout=timeout,
@@ -231,6 +234,31 @@ def backend_identity(config: dict) -> tuple[str | None, str | None]:
 
 
 OLLAMA_PROBE_TIMEOUT = 2
+# What an Ollama model name looks like (llama3:latest, hf.co/org/repo:Q4_K_M).
+_OLLAMA_MODEL_NAME = re.compile(r"[\w.\-:/@+]{1,200}")
+
+
+def _ollama_urlopen(base: str):
+    """The urlopen for this Ollama address.
+
+    On a hosted instance, an address a user saved is checked again on every
+    request, against what the name resolves to then, and redirects are not
+    followed. The operator's own address (SECAUDIT_OLLAMA_URL or the default)
+    and personal or allowlisted instances keep the plain urlopen.
+    """
+    from . import settings as web_settings
+
+    operator = (os.environ.get("SECAUDIT_OLLAMA_URL")
+                or engine.OllamaBackend.DEFAULT_URL).rstrip("/")
+    if base.rstrip("/") != operator and web_settings.checks_ollama_at_request_time():
+        return web_settings.checked_ollama_urlopen
+    return None
+
+
+def _guard_ollama(backend) -> None:
+    """Route an Ollama backend's requests through _ollama_urlopen."""
+    if isinstance(backend, engine.OllamaBackend):
+        backend.opener = _ollama_urlopen(backend.base_url)
 
 
 def _ollama_ready(config: dict) -> tuple[bool, str | None]:
@@ -241,16 +269,23 @@ def _ollama_ready(config: dict) -> tuple[bool, str | None]:
     """
     base = (config.get("ollama_url") or engine.OllamaBackend.DEFAULT_URL).rstrip("/")
     want = config.get("model") or engine.OllamaBackend.DEFAULT_MODEL
+    urlopen = _ollama_urlopen(base) or urllib.request.urlopen
     try:
-        with urllib.request.urlopen(f"{base}/api/tags",
-                                    timeout=OLLAMA_PROBE_TIMEOUT) as resp:
-            models = [m.get("name", "") for m in json.loads(resp.read()).get("models", [])]
+        with urlopen(f"{base}/api/tags", timeout=OLLAMA_PROBE_TIMEOUT) as resp:
+            data = json.loads(resp.read())
     except Exception as e:
         # Whether the connection was refused, timed out or was filtered tells a
         # caller who chose this address what is listening behind the server.
         # The operator gets that detail in the log; the API gets none of it.
         log.info("Ollama probe of %s failed: %s", base, e)
         return False, f"cannot reach Ollama at {base}"
+    # Only what parses as Ollama's own answer is reported back to the caller.
+    models = data.get("models") if isinstance(data, dict) else None
+    if not isinstance(models, list) or not all(
+            isinstance(m, dict) and isinstance(m.get("name"), str)
+            and _OLLAMA_MODEL_NAME.fullmatch(m["name"]) for m in models):
+        return False, f"{base} does not answer like Ollama"
+    models = [m["name"] for m in models]
     if not models:
         return False, f"Ollama at {base} has no models pulled"
     if not any(m == want or m.split(":")[0] == want.split(":")[0] for m in models):

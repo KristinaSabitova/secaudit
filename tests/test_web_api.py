@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -1177,6 +1178,114 @@ class TestOllamaURLValidation:
         detail = web_engine.backend_status()["detail"]
         assert "connection refused" not in detail
         assert "http://nope:11434" in detail
+
+
+class TestOllamaRequestTimeCheck:
+    """The address is checked when it is saved, but requested later, after the
+    name has been resolved again: a DNS answer can change in between."""
+
+    URL = "http://rebind.example:11434"
+
+    def _rebind_to(self, monkeypatch, address):
+        def resolve(host, port, *args, **kwargs):
+            assert host == "rebind.example"
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port or 0))]
+        monkeypatch.setattr(web_settings.socket, "getaddrinfo", resolve)
+        connected = []
+        monkeypatch.setattr(web_settings.socket, "create_connection",
+                            lambda *a, **k: connected.append(a) or (_ for _ in ()).throw(
+                                OSError("no network in tests")))
+        return connected
+
+    def _fake_tags(self, monkeypatch):
+        class Resp:
+            def read(self):
+                return json.dumps({"models": [{"name": "llama3:latest"}]}).encode()
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        monkeypatch.setattr(web_engine.urllib.request, "urlopen",
+                            lambda url, timeout=None: Resp())
+
+    def test_a_hosted_instance_refuses_it_at_request_time(self, monkeypatch):
+        monkeypatch.delenv(web_auth.SINGLE_USER_ENV, raising=False)
+        self._rebind_to(monkeypatch, "93.184.216.34")
+        assert web_settings.validate_ollama_url(self.URL) == self.URL   # saved
+        connected = self._rebind_to(monkeypatch, "127.0.0.1")          # rebound
+        self._fake_tags(monkeypatch)
+
+        ready, detail = web_engine._ollama_ready({"ollama_url": self.URL,
+                                                  "model": "llama3"})
+        assert ready is False
+        assert connected == []
+        assert "llama3" not in detail
+
+    def test_a_hosted_audit_refuses_it_at_request_time(self, monkeypatch):
+        monkeypatch.delenv(web_auth.SINGLE_USER_ENV, raising=False)
+        connected = self._rebind_to(monkeypatch, "127.0.0.1")
+        backend = web_engine.engine.select_backend(
+            None, {"backend": "ollama", "ollama_url": self.URL})
+        web_engine._guard_ollama(backend)
+
+        with pytest.raises(SystemExit, match="inside this network"):
+            backend.run(Path("."), "prompt", timeout=5)
+        assert connected == []
+
+    def test_a_personal_instance_still_reaches_it(self, monkeypatch):
+        monkeypatch.setenv(web_auth.SINGLE_USER_ENV, "kris")
+        self._rebind_to(monkeypatch, "127.0.0.1")
+        self._fake_tags(monkeypatch)
+
+        assert web_engine._ollama_ready({"ollama_url": self.URL,
+                                         "model": "llama3"}) == (True, None)
+
+    def test_the_child_process_knows_which_kind_of_instance_it_is(self):
+        assert web_auth.SINGLE_USER_ENV in web_engine._ENV_ALLOWLIST
+        assert web_settings.ALLOWED_OLLAMA_HOSTS_ENV in web_engine._ENV_ALLOWLIST
+
+    def test_a_hosted_instance_does_not_follow_a_redirect(self, monkeypatch):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        import threading
+
+        hits = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                hits.append(self.path)
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        httpd = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        monkeypatch.delenv(web_auth.SINGLE_USER_ENV, raising=False)
+        # Let loopback through the destination rule, so only redirects are tested.
+        monkeypatch.setattr(web_settings, "_is_internal", lambda address: False)
+        try:
+            ready, _ = web_engine._ollama_ready(
+                {"ollama_url": f"http://127.0.0.1:{httpd.server_port}"})
+        finally:
+            httpd.shutdown()
+        assert ready is False
+        assert hits == ["/api/tags"]
+
+    def test_only_a_parsed_ollama_answer_reaches_the_caller(self, monkeypatch):
+        monkeypatch.setenv(web_auth.SINGLE_USER_ENV, "kris")
+
+        class Resp:
+            def read(self):
+                return json.dumps({"models": [{"name": "root:x:0:0 secret=hunter2!"}]}).encode()
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        monkeypatch.setattr(web_engine.urllib.request, "urlopen",
+                            lambda url, timeout=None: Resp())
+
+        ready, detail = web_engine._ollama_ready({"ollama_url": self.URL})
+        assert ready is False
+        assert "hunter2" not in detail
 
 
 class TestPerUserIsolation:

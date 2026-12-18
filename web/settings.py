@@ -6,9 +6,11 @@ environment, so a database dump on its own does not disclose it.
 
 import base64
 import hashlib
+import http.client
 import ipaddress
 import os
 import socket
+import urllib.request
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -105,9 +107,7 @@ def validate_ollama_url(url: str) -> str:
     if not host:
         raise InvalidOllamaURL("the Ollama URL has no host")
 
-    allowed_hosts = {h.strip().lower()
-                     for h in os.environ.get(ALLOWED_OLLAMA_HOSTS_ENV, "").split(",")
-                     if h.strip()}
+    allowed_hosts = _allowed_hosts()
     if allowed_hosts:
         if host.lower() not in allowed_hosts:
             raise InvalidOllamaURL(
@@ -117,7 +117,18 @@ def validate_ollama_url(url: str) -> str:
     if os.environ.get(SINGLE_USER_ENV, "").strip():
         return url.rstrip("/")
 
-    addresses = _resolved_addresses(host)
+    _check_addresses(host, _resolved_addresses(host))
+    return url.rstrip("/")
+
+
+def _allowed_hosts() -> set[str]:
+    return {h.strip().lower()
+            for h in os.environ.get(ALLOWED_OLLAMA_HOSTS_ENV, "").split(",")
+            if h.strip()}
+
+
+def _check_addresses(host: str, addresses: list) -> None:
+    """The hosted-instance rule: every address the host resolves to is public."""
     if not addresses:
         raise InvalidOllamaURL(
             f"'{host}' does not resolve, so it cannot be checked. Name it in "
@@ -127,7 +138,75 @@ def validate_ollama_url(url: str) -> str:
             f"'{host}' resolves inside this network. A hosted instance will "
             f"not be pointed at it; name it in {ALLOWED_OLLAMA_HOSTS_ENV} if "
             "that is what the operator wants.")
-    return url.rstrip("/")
+
+
+def checks_ollama_at_request_time() -> bool:
+    """Whether a request to a saved Ollama URL must be checked again when made.
+
+    A hosted instance checked the host when it was saved, but the request is
+    made later and resolves the name again, so a DNS answer that changed in
+    between (DNS rebinding) would reach inside the network. An allowlist or a
+    personal instance trusts the name itself, so nothing changes for them.
+    """
+    return not _allowed_hosts() and not os.environ.get(SINGLE_USER_ENV, "").strip()
+
+
+class BlockedDestination(OSError):
+    """The address a name resolves to now is one this instance may not reach."""
+
+
+def _checked_create_connection(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT,
+                               source_address=None, *args, **kwargs):
+    """Resolve, apply the hosted rule to the addresses, connect to those same ones."""
+    host, port = address
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    try:
+        _check_addresses(host, [ipaddress.ip_address(i[4][0]) for i in infos])
+    except InvalidOllamaURL as e:
+        raise BlockedDestination(str(e)) from None
+    error = None
+    for info in infos:
+        try:
+            return socket.create_connection(info[4][:2], timeout, source_address)
+        except OSError as e:
+            error = e
+    raise error
+
+
+class _CheckedHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = _checked_create_connection
+
+
+class _CheckedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = _checked_create_connection
+
+
+class _CheckedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_CheckedHTTPConnection, req)
+
+
+class _CheckedHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_CheckedHTTPSConnection, req, context=self._context)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def checked_ollama_urlopen(url, timeout=socket._GLOBAL_DEFAULT_TIMEOUT):
+    """urlopen for a hosted instance: the rule on the address connected to, no
+    redirects, and no proxy (through one, the address could not be checked)."""
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), _CheckedHTTPHandler, _CheckedHTTPSHandler,
+        _NoRedirect)
+    return opener.open(url, timeout=timeout)
 
 
 def _fernet() -> Fernet:

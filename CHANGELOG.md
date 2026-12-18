@@ -36,6 +36,10 @@ Fixed
   segment (`../`, `?`, `#`) and makes no request.
 - Runner: refuses a server address that is not https:// (plain http only
   for 127.0.0.1, localhost or [::1]) and does not follow redirects.
+- Hosted instance: an Ollama URL a user saved is checked again on every
+  request, against the address it resolves to then (DNS rebinding), and
+  redirects are not followed; the readiness probe only reports a parsed
+  Ollama answer.
 
 ## 0.4.0 — 2026-11-02
 
