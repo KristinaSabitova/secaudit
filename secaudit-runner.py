@@ -22,6 +22,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -35,6 +36,34 @@ BACKOFF_MAX = 300
 TOKEN_ENV = "SECAUDIT_RUNNER_TOKEN"
 
 _stopping = False
+
+# Plain http is only for a server on this same machine (run-local.sh).
+_LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect would carry the token to wherever it points: refuse it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
+def server_url_problem(server: str) -> str | None:
+    """Why the token must not be sent to this server, or None if it may."""
+    try:
+        parts = urllib.parse.urlsplit(server)
+        host = parts.hostname
+    except ValueError:
+        return f"{server!r} is not a valid URL"
+    if parts.scheme == "https" and host:
+        return None
+    if parts.scheme == "http" and host in _LOOPBACK_HOSTS:
+        return None
+    return (f"refusing to send the runner token to {server!r}: use an https:// "
+            "address (plain http is only allowed for 127.0.0.1, localhost or [::1])")
 
 
 def _stop(*_):
@@ -52,10 +81,14 @@ def request(server: str, path: str, token: str, payload=None, timeout=60):
                  "Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as response:
+        with _opener.open(req, timeout=timeout) as response:
             body = response.read()
             return response.status, (json.loads(body) if body else None)
     except urllib.error.HTTPError as e:
+        if 300 <= e.code < 400:
+            return e.code, {"detail": f"the server answered with a redirect ({e.code}) "
+                                      f"to {e.headers.get('Location')!r}; the runner does "
+                                      "not follow redirects. Use the final https:// address."}
         detail = e.read().decode(errors="replace")
         return e.code, {"detail": detail}
 
@@ -92,7 +125,7 @@ def run_one(server: str, token: str, job: dict, timeout: int) -> None:
             result["error"] = f"runner error: {e}"
 
     status, body = request(server, "/api/runner/result", token, result)
-    if status >= 400:
+    if status >= 300:
         print(f"[!] {audit_id}: server rejected the result ({status}): "
               f"{(body or {}).get('detail')}", file=sys.stderr)
     else:
@@ -110,6 +143,11 @@ def main() -> int:
                         help="seconds allowed for a single audit")
     args = parser.parse_args()
 
+    problem = server_url_problem(args.server)
+    if problem:
+        print(f"error: {problem}", file=sys.stderr)
+        return 2
+
     token = os.environ.get(TOKEN_ENV, "").strip()
     if not token:
         print(f"error: {TOKEN_ENV} is not set. Create a runner token in the "
@@ -126,6 +164,9 @@ def main() -> int:
         status, body = request(args.server, "/api/runner/claim", token)
         if status == 401:
             print("error: the server rejected this runner token.", file=sys.stderr)
+            return 1
+        if 300 <= status < 400:
+            print(f"error: {(body or {}).get('detail')}", file=sys.stderr)
             return 1
         if status >= 400 or status == 0:
             print(f"[!] server returned {status}; retrying in {backoff}s",

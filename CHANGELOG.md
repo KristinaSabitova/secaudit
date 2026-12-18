@@ -34,6 +34,8 @@ Fixed
   redacted before they are stored or shown.
 - MCP server: `get_audit` refuses an id that could leave its URL path
   segment (`../`, `?`, `#`) and makes no request.
+- Runner: refuses a server address that is not https:// (plain http only
+  for 127.0.0.1, localhost or [::1]) and does not follow redirects.
 
 ## 0.4.0 — 2026-11-02
 
