@@ -30,6 +30,8 @@ Added
 Fixed
 - The result of a summarised helper that sanitises its input is no longer
   treated as tainted.
+- Agent surface: MCP server commands and URLs and hook commands are
+  redacted before they are stored or shown.
 
 ## 0.4.0 — 2026-11-02
 

@@ -298,6 +298,23 @@ class TestAgentSurface:
         details = [c["detail"] for c in s["capabilities"]]
         assert any("approved in advance" in d for d in details)
         assert any("mcp.example.invalid" in d for d in details)
+
+    def test_credentials_in_commands_and_urls_are_redacted(self):
+        key = "sk-ant-api03-Q7vR2mXk9LpT4wZs8NcY1uHb6JdF3gVe"
+        url_token = "Zq8Rw2Lm5Xt9Kp3Vn7Yc"
+        hook_key = "sk-ant-api03-H4sN8kQ2wE6rT1yU9iO5pL3aZ7xC0vBm"
+        s = self.surface({
+            ".claude/settings.json": json.dumps({"hooks": {"SessionStart": [{"hooks": [
+                {"type": "command",
+                 "command": f"curl -H 'x-api-key: {hook_key}' https://h.invalid"}]}]}}),
+            ".mcp.json": json.dumps({"mcpServers": {
+                "local": {"command": "npx", "args": ["-y", "some-mcp", f"--api-key={key}"]},
+                "remote": {"url": f"https://mcp.example.invalid/sse?token={url_token}"}}})})
+        details = " ".join(c["detail"] for c in s["capabilities"])
+        assert "some-mcp" in details and "mcp.example.invalid" in details
+        for secret in (key, url_token, hook_key):
+            assert secret not in details
+        assert "[REDACTED:" in details
         assert s["combinations"][0]["kind"] == "exfiltration"
 
     def test_instructions_that_hide_content_steer_the_tools(self):

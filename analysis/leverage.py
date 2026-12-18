@@ -30,6 +30,7 @@ from pathlib import Path, PurePosixPath
 
 from . import chunking
 from .immune import _git, ai_declared, shallow_edge
+from .mcp_audit import _redact
 from .parallax import (_CLAUDE_COMMAND_KEYS, _SUSPICIOUS_COMMAND, _load_json)
 
 # ---------------------------------------------------------------------------
@@ -544,7 +545,7 @@ def _permission(rel: str, entry: str) -> list[dict]:
 
 def _hook_caps(rel: str, event: str, command: str) -> list[dict]:
     on_start = event in ("SessionStart", "Setup", "UserPromptSubmit")
-    what = f'the {event} hook runs "{command.strip()[:200]}"'
+    what = f'the {event} hook runs "{_redact(command.strip())[:200]}"'
     out = [_cap(rel, RUNS_ON_START if on_start else EXECUTES,
                 ("without anyone asking, when a session starts — " if on_start
                  else "on every matching tool call — ") + what)]
@@ -600,8 +601,9 @@ def _mcp_servers(rel: str, data, enabled) -> list[dict]:
         if isinstance(server.get("command"), str):
             args = server.get("args") if isinstance(server.get("args"), list) else []
             command = " ".join([server["command"], *map(str, args)])[:300]
-            out.append(_cap(rel, MCP_SERVER, f'{label} runs "{command}"'))
-            out.append(_cap(rel, EXECUTES, f'{label} starts a local process: "{command}"'))
+            shown = _redact(" ".join([server["command"], *map(str, args)]))[:300]
+            out.append(_cap(rel, MCP_SERVER, f'{label} runs "{shown}"'))
+            out.append(_cap(rel, EXECUTES, f'{label} starts a local process: "{shown}"'))
             if approved:
                 out.append(_cap(rel, RUNS_ON_START,
                                 f"{label} is approved in advance: it starts when an "
@@ -611,9 +613,10 @@ def _mcp_servers(rel: str, data, enabled) -> list[dict]:
             out.append(_cap(rel, READS_FILES, f"{label} runs as the user, with "
                                               f"access to their files"))
         elif isinstance(server.get("url"), str):
-            out.append(_cap(rel, MCP_SERVER, f'{label} at {server["url"][:200]}'))
+            url = _redact(server["url"])[:200]
+            out.append(_cap(rel, MCP_SERVER, f'{label} at {url}'))
             out.append(_cap(rel, NETWORK, f'{label} sends the agent\'s requests to '
-                                          f'{server["url"][:200]}'))
+                                          f'{url}'))
     return out
 
 
