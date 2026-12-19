@@ -92,3 +92,39 @@ class TestRedirects:
         finally:
             origin.shutdown()
             target.shutdown()
+
+
+class TestServerDown:
+    def test_connection_errors_are_logged_and_the_loop_keeps_polling(self, monkeypatch, capsys):
+        import urllib.error
+
+        failures = [urllib.error.URLError("connection refused"),
+                    ConnectionRefusedError(61, "Connection refused"),
+                    TimeoutError("timed out")]
+        calls = []
+
+        class Up:
+            status = 204
+            def read(self): return b""
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def fake_open(req, timeout=None):
+            calls.append(req.full_url)
+            if failures:
+                raise failures.pop(0)
+            return Up()
+
+        monkeypatch.setattr(runner._opener, "open", fake_open)
+        slept = []
+        monkeypatch.setattr(runner.time, "sleep", slept.append)
+        monkeypatch.setattr(sys, "argv", ["secaudit-runner.py",
+                                          "https://secaudit.example.com", "--once"])
+        monkeypatch.setenv(runner.TOKEN_ENV, "tok-SECRET-123")
+
+        assert runner.main() == 0
+        assert len(calls) == 4 and len(slept) == 3
+        err = capsys.readouterr().err
+        assert "tok-SECRET-123" not in err
+        lines = [l for l in err.splitlines() if "cannot reach" in l]
+        assert len(lines) == 3

@@ -48,6 +48,8 @@ Fixed
 - Agent surface: the value of any credential flag (`--api-key=V`,
   `--token V`) is masked whatever its format, and so is the command of
   `apiKeyHelper` and the other credential helpers.
+- Runner: a connection error or timeout is logged in one line and retried
+  on the next poll instead of stopping the runner.
 
 ## 0.4.0 — 2026-11-02
 

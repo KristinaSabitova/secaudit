@@ -91,6 +91,10 @@ def request(server: str, path: str, token: str, payload=None, timeout=60):
                                       "not follow redirects. Use the final https:// address."}
         detail = e.read().decode(errors="replace")
         return e.code, {"detail": detail}
+    except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+        # Status 0: nothing answered. The caller logs it and tries again later.
+        reason = e.reason if isinstance(e, urllib.error.URLError) else e
+        return 0, {"detail": f"cannot reach {server.rstrip('/')}: {reason}"}
 
 
 def run_one(server: str, token: str, job: dict, timeout: int) -> None:
@@ -125,7 +129,7 @@ def run_one(server: str, token: str, job: dict, timeout: int) -> None:
             result["error"] = f"runner error: {e}"
 
     status, body = request(server, "/api/runner/result", token, result)
-    if status >= 300:
+    if status >= 300 or status == 0:
         print(f"[!] {audit_id}: server rejected the result ({status}): "
               f"{(body or {}).get('detail')}", file=sys.stderr)
     else:
@@ -169,8 +173,8 @@ def main() -> int:
             print(f"error: {(body or {}).get('detail')}", file=sys.stderr)
             return 1
         if status >= 400 or status == 0:
-            print(f"[!] server returned {status}; retrying in {backoff}s",
-                  file=sys.stderr)
+            what = (body or {}).get("detail") if status == 0 else f"server returned {status}"
+            print(f"[!] {what}; retrying in {backoff}s", file=sys.stderr)
             time.sleep(backoff)
             backoff = min(backoff * 2, BACKOFF_MAX)
             continue
