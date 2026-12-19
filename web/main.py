@@ -15,7 +15,7 @@ from pathlib import Path
 
 from fastapi import (BackgroundTasks, Cookie, Depends, FastAPI, Header,
                      HTTPException, Request, Response)
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
@@ -92,6 +92,15 @@ async def lifespan(app: FastAPI):
             "allowed, or set it to '%s' to accept anyone on purpose.",
             auth.ALLOWED_LOGINS_ENV, auth.OPEN_REGISTRATION,
         )
+    if auth.single_user_login() is not None:
+        # The ASGI app is not told which address the server bound, so this is
+        # not checked here; every request is checked instead.
+        log.warning(
+            "%s is set: this instance has no sign-in. Serve it on loopback only "
+            "(127.0.0.1, localhost or [::1]). The listening address cannot be "
+            "read reliably from inside the app, so it is not checked at "
+            "startup; connections arriving on a non-loopback address, or "
+            "naming another host, are refused with 403.", auth.SINGLE_USER_ENV)
     fail_interrupted_audits()
     yield
 
@@ -99,6 +108,18 @@ async def lifespan(app: FastAPI):
 TOOL_VERSION = "0.4.0"
 
 app = FastAPI(title="secaudit web", version=TOOL_VERSION, lifespan=lifespan)
+
+
+@app.middleware("http")
+async def single_user_guard(request: Request, call_next):
+    """A personal instance answers only to loopback (see auth.local_request_problem)."""
+    if auth.single_user_login() is not None:
+        problem = auth.local_request_problem(
+            request.method, request.headers.get("host"),
+            request.headers.get("origin"), request.scope.get("server"))
+        if problem:
+            return JSONResponse({"detail": problem}, status_code=403)
+    return await call_next(request)
 
 
 class AuditRequest(BaseModel):

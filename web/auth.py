@@ -6,6 +6,7 @@ server to run.
 """
 
 import hashlib
+import ipaddress
 import json
 import os
 import secrets
@@ -216,6 +217,43 @@ def upsert_user(session: Session, profile: dict) -> User:
 def single_user_login() -> str | None:
     """The account a personal instance runs as, if it is configured as one."""
     return os.environ.get(SINGLE_USER_ENV, "").strip() or None
+
+
+_LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
+_STATE_CHANGING = ("POST", "PUT", "PATCH", "DELETE")
+
+
+def local_request_problem(method: str, host: str | None, origin: str | None,
+                          server) -> str | None:
+    """Why a personal instance refuses this request, or None if it may serve it.
+
+    It authenticates nobody, so a page on another site must not reach it:
+    the connection has to arrive on loopback, the Host header has to name
+    loopback on this port (which defeats DNS rebinding), and a state change
+    carrying an Origin has to come from that same address (which defeats CSRF).
+    """
+    port = None
+    if server:
+        address, port = str(server[0]), server[1]
+        try:
+            loopback = ipaddress.ip_address(address.strip("[]")).is_loopback
+        except ValueError:
+            loopback = address.lower() == "localhost"
+        if not loopback:
+            return "this personal instance only serves connections on loopback"
+    names = {f"{n}:{port}" for n in _LOOPBACK_NAMES} if port is not None else set()
+    if port is None or port == 80:
+        names |= set(_LOOPBACK_NAMES)
+    host = (host or "").strip().lower()
+    if port is None:
+        host = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+    if host not in names:
+        return "this personal instance only answers to 127.0.0.1, localhost or [::1]"
+    if method.upper() in _STATE_CHANGING and origin is not None:
+        if origin.strip().lower() not in {f"{s}://{n}" for s in ("http", "https")
+                                          for n in names}:
+            return "cross-origin requests may not change this personal instance"
+    return None
 
 
 def single_user(session: Session) -> User | None:

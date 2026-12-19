@@ -517,6 +517,7 @@ class TestSingleUserMode:
 
     def test_the_owner_is_signed_in_by_default(self, client, monkeypatch):
         monkeypatch.setenv(web_auth.SINGLE_USER_ENV, "kris")
+        client = TestClient(app, base_url="http://127.0.0.1:8899")
         body = client.get("/api/me").json()
         assert body["single_user"] is True
         assert body["user"]["login"] == "kris"
@@ -525,6 +526,7 @@ class TestSingleUserMode:
 
     def test_the_owner_is_created_once(self, client, monkeypatch):
         monkeypatch.setenv(web_auth.SINGLE_USER_ENV, "kris")
+        client = TestClient(app, base_url="http://127.0.0.1:8899")
         client.get("/api/me")
         client.get("/api/me")
         session = web_db.get_session()
@@ -534,10 +536,76 @@ class TestSingleUserMode:
     def test_the_owner_keeps_settings_and_audits(self, client, monkeypatch,
                                                  master_key, clone_from_sample):
         monkeypatch.setenv(web_auth.SINGLE_USER_ENV, "kris")
+        client = TestClient(app, base_url="http://127.0.0.1:8899")
         client.put("/api/settings", json={"api_key": "sk-ant-local"})
         client.post("/api/audits", json={"repo_url": "https://github.com/acme/sample"})
         assert client.get("/api/settings").json()["api_key_set"] is True
         assert len(client.get("/api/audits").json()) == 1
+
+
+class TestLocalPanel:
+    """A personal instance has no sign-in, so the browser is the only gate:
+    a page on another site must not reach it, by DNS rebinding or by CSRF."""
+
+    LOCAL = "http://127.0.0.1:8899"
+
+    def local(self, base=LOCAL):
+        return TestClient(app, base_url=base)
+
+    def test_a_foreign_host_header_is_refused(self, client, monkeypatch):
+        monkeypatch.setenv(web_auth.SINGLE_USER_ENV, "kris")
+        c = self.local()
+        for host in ("attacker.example:8899", "attacker.example",
+                     "127.0.0.1:9999", "127.0.0.1"):
+            assert c.get("/api/me", headers={"host": host}).status_code == 403
+
+    def test_the_loopback_names_on_its_own_port_are_accepted(self, client, monkeypatch):
+        monkeypatch.setenv(web_auth.SINGLE_USER_ENV, "kris")
+        assert self.local().get("/api/me").status_code == 200
+        assert self.local("http://localhost:8899").get("/api/me").status_code == 200
+        assert self.local().get("/api/me", headers={"host": "[::1]:8899"}).status_code == 200
+
+    def test_a_foreign_origin_cannot_change_state(self, client, monkeypatch, master_key):
+        monkeypatch.setenv(web_auth.SINGLE_USER_ENV, "kris")
+        c = self.local()
+        for origin in ("https://attacker.example", "null", "http://127.0.0.1:9999"):
+            r = c.put("/api/settings", json={"model": "x"}, headers={"origin": origin})
+            assert r.status_code == 403
+            r = c.post("/api/runner/token", headers={"origin": origin})
+            assert r.status_code == 403
+        # Reading is not a state change; the same-origin policy guards the answer.
+        assert c.get("/api/me", headers={"origin": "https://attacker.example"}).status_code == 200
+
+    def test_its_own_origin_and_no_origin_may_change_state(self, client, monkeypatch,
+                                                         master_key):
+        monkeypatch.setenv(web_auth.SINGLE_USER_ENV, "kris")
+        c = self.local()
+        assert c.put("/api/settings", json={"model": "x"},
+                     headers={"origin": self.LOCAL}).status_code == 200
+        assert c.put("/api/settings", json={"model": "y"}).status_code == 200
+        # What run-local.sh sends to start its runner.
+        assert c.post("/api/runner/token",
+                      headers={"origin": self.LOCAL}).status_code == 200
+
+    def test_a_connection_on_a_non_loopback_address_is_refused(self, client, monkeypatch):
+        monkeypatch.setenv(web_auth.SINGLE_USER_ENV, "kris")
+        c = self.local("http://192.168.1.5:8899")
+        assert c.get("/api/me", headers={"host": "127.0.0.1:8899"}).status_code == 403
+
+    def test_startup_warns_that_the_bind_address_cannot_be_checked(self, client,
+                                                                   monkeypatch, caplog):
+        monkeypatch.setenv(web_auth.SINGLE_USER_ENV, "kris")
+        with caplog.at_level("WARNING"):
+            with self.local():
+                pass
+        assert any("loopback" in r.getMessage() for r in caplog.records)
+
+    def test_a_hosted_instance_is_not_affected(self, client):
+        r = client.get("/api/health", headers={"host": "secaudit.example.com",
+                                               "origin": "https://attacker.example"})
+        assert r.status_code == 200
+        assert client.put("/api/settings", json={},
+                          headers={"origin": "https://attacker.example"}).status_code == 401
 
 
 class TestRunnerQueue:

@@ -42,6 +42,9 @@ Fixed
   Ollama answer.
 - Secret scan: a generic assignment whose value is an environment variable
   name (`TOKEN_ENV = "SECAUDIT_RUNNER_TOKEN"`) is no longer a credential.
+- Personal instance (`SECAUDIT_SINGLE_USER`): requests whose Host is not
+  127.0.0.1, localhost or [::1] on its port, or that arrive on a non-loopback
+  address, are refused, and so are state changes from another Origin.
 
 ## 0.4.0 — 2026-11-02
 
