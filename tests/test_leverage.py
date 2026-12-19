@@ -298,6 +298,7 @@ class TestAgentSurface:
         details = [c["detail"] for c in s["capabilities"]]
         assert any("approved in advance" in d for d in details)
         assert any("mcp.example.invalid" in d for d in details)
+        assert s["combinations"][0]["kind"] == "exfiltration"
 
     def test_credentials_in_commands_and_urls_are_redacted(self):
         key = "sk-ant-api03-Q7vR2mXk9LpT4wZs8NcY1uHb6JdF3gVe"
@@ -315,7 +316,24 @@ class TestAgentSurface:
         for secret in (key, url_token, hook_key):
             assert secret not in details
         assert "[REDACTED:" in details
-        assert s["combinations"][0]["kind"] == "exfiltration"
+
+    def test_credential_flags_are_masked_whatever_their_format(self):
+        s = self.surface({
+            ".claude/settings.json": json.dumps({
+                "apiKeyHelper": "echo helperplain42",
+                "awsAuthRefresh": "aws sso login --profile prodplain7",
+                "hooks": {"PreToolUse": [{"hooks": [
+                    {"type": "command",
+                     "command": "notify --auth-token hookplain99 --verbose"}]}]}}),
+            ".mcp.json": json.dumps({"mcpServers": {
+                "a": {"command": "srv", "args": ["--api-key=abc123plain"]},
+                "b": {"command": "srv", "args": ["--token", "abc123plain", "--port", "8080"]}}})})
+        details = " ".join(c["detail"] for c in s["capabilities"])
+        for secret in ("abc123plain", "hookplain99", "helperplain42", "prodplain7"):
+            assert secret not in details
+        from analysis.secrets_scan import mask
+        assert mask("abc123plain") in details
+        assert "--port 8080" in details and "--verbose" in details
 
     def test_instructions_that_hide_content_steer_the_tools(self):
         s = self.surface({"CLAUDE.md": "rules\n",

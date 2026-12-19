@@ -31,6 +31,7 @@ from pathlib import Path, PurePosixPath
 from . import chunking
 from .immune import _git, ai_declared, shallow_edge
 from .mcp_audit import _redact
+from .secrets_scan import mask
 from .parallax import (_CLAUDE_COMMAND_KEYS, _SUSPICIOUS_COMMAND, _load_json)
 
 # ---------------------------------------------------------------------------
@@ -543,9 +544,25 @@ def _permission(rel: str, entry: str) -> list[dict]:
     return []
 
 
+# A credential flag and its value, joined (--api-key=V) or as the next argument
+# (--token V), whatever the value looks like.
+_CREDENTIAL_FLAG = re.compile(
+    r"(?i)(--?[\w-]*(?:key|token|secret|password|auth)[\w-]*)(=|\s+)(['\"]?)(?!-)([^\s'\"]+)\3")
+
+
+def _shown(text: str) -> str:
+    """text as it may be stored and shown: credential flags masked, then _redact."""
+    def hide(m):
+        value = m.group(4)
+        if value.startswith("[REDACTED:"):
+            return m.group(0)
+        return f"{m.group(1)}{m.group(2)}{m.group(3)}{mask(value)}{m.group(3)}"
+    return _redact(_CREDENTIAL_FLAG.sub(hide, text))
+
+
 def _hook_caps(rel: str, event: str, command: str) -> list[dict]:
     on_start = event in ("SessionStart", "Setup", "UserPromptSubmit")
-    what = f'the {event} hook runs "{_redact(command.strip())[:200]}"'
+    what = f'the {event} hook runs "{_shown(command.strip())[:200]}"'
     out = [_cap(rel, RUNS_ON_START if on_start else EXECUTES,
                 ("without anyone asking, when a session starts — " if on_start
                  else "on every matching tool call — ") + what)]
@@ -581,7 +598,7 @@ def _claude_settings(rel: str, data: dict) -> tuple[list[dict], set[str] | bool]
                     out += _hook_caps(rel, str(event), command)
     for key, what in _CLAUDE_COMMAND_KEYS.items():
         if isinstance(data.get(key), str) and data[key].strip():
-            out.append(_cap(rel, RUNS_ON_START, f'{what}: "{data[key].strip()[:200]}"'))
+            out.append(_cap(rel, RUNS_ON_START, f'{what}: "{mask(data[key].strip())}"'))
     enabled: set[str] | bool = set()
     if data.get("enableAllProjectMcpServers") is True:
         enabled = True
@@ -601,7 +618,7 @@ def _mcp_servers(rel: str, data, enabled) -> list[dict]:
         if isinstance(server.get("command"), str):
             args = server.get("args") if isinstance(server.get("args"), list) else []
             command = " ".join([server["command"], *map(str, args)])[:300]
-            shown = _redact(" ".join([server["command"], *map(str, args)]))[:300]
+            shown = _shown(" ".join([server["command"], *map(str, args)]))[:300]
             out.append(_cap(rel, MCP_SERVER, f'{label} runs "{shown}"'))
             out.append(_cap(rel, EXECUTES, f'{label} starts a local process: "{shown}"'))
             if approved:
@@ -613,7 +630,7 @@ def _mcp_servers(rel: str, data, enabled) -> list[dict]:
             out.append(_cap(rel, READS_FILES, f"{label} runs as the user, with "
                                               f"access to their files"))
         elif isinstance(server.get("url"), str):
-            url = _redact(server["url"])[:200]
+            url = _shown(server["url"])[:200]
             out.append(_cap(rel, MCP_SERVER, f'{label} at {url}'))
             out.append(_cap(rel, NETWORK, f'{label} sends the agent\'s requests to '
                                           f'{url}'))

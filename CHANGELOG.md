@@ -45,6 +45,9 @@ Fixed
 - Personal instance (`SECAUDIT_SINGLE_USER`): requests whose Host is not
   127.0.0.1, localhost or [::1] on its port, or that arrive on a non-loopback
   address, are refused, and so are state changes from another Origin.
+- Agent surface: the value of any credential flag (`--api-key=V`,
+  `--token V`) is masked whatever its format, and so is the command of
+  `apiKeyHelper` and the other credential helpers.
 
 ## 0.4.0 — 2026-11-02
 
