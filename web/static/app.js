@@ -583,6 +583,7 @@ const TEXT = {
     "time.minutes": (n) => `${n}m ago`,
     "time.hours": (n) => `${n}h ago`,
     "health.unreachable": "unreachable",
+    "health.online": "online",
     "status.pending": "pending",
     "status.running": "running",
     "status.done": "done",
@@ -1453,6 +1454,7 @@ const TEXT = {
     "time.minutes": (n) => `hace ${n} min`,
     "time.hours": (n) => `hace ${n} h`,
     "health.unreachable": "no responde",
+    "health.online": "en línea",
     "status.pending": "pendiente",
     "status.running": "en curso",
     "status.done": "terminada",
@@ -2169,7 +2171,7 @@ function renderIndicators() {
       setIndicator(section, items, run.status === "ok" ? "ok" : "error",
                    t(`status.${run.status}`));
     } else {
-      setIndicator(section, t("nav.phase", module.phase), null, t("nav.notrun"));
+      setIndicator(section, "", null, t("nav.notrun"));
     }
   }
   setIndicator("history", state.audits.length ? String(state.audits.length) : "");
@@ -4199,9 +4201,19 @@ async function loadHealth() {
   const health = el("health");
   try {
     const body = await api("/api/health");
-    const backend = (body.backend && body.backend.name) || t("settings.nobackend");
-    health.dataset.state = body.status;
-    health.textContent = `${body.status} · ${backend}`;
+    // The instance holds no key of its own on purpose, so its "degraded"
+    // says nothing about whether this user's audits can run. Show whether
+    // the service is up and the engine this account audits with.
+    let backend = (body.backend && body.backend.name) || t("settings.nobackend");
+    try {
+      // Plain fetch, not api(): signed out, api() would reload on the 401.
+      const response = await fetch("/api/settings");
+      const mine = response.ok ? await response.json() : null;
+      if (mine && mine.backend) backend = mine.backend;
+    } catch (_) { /* keep the instance's backend name */ }
+    const up = body.git_available && body.database;
+    health.dataset.state = up ? "ok" : "down";
+    health.textContent = `${up ? t("health.online") : t("health.unreachable")} · ${backend}`;
   } catch (_) {
     health.dataset.state = "down";
     health.textContent = t("health.unreachable");
